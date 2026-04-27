@@ -68,4 +68,5 @@ app.listen(PORT, () => {
     console.log(`🏠 Store:  http://localhost:${PORT}`);
     console.log(`⚙️  Admin:  http://localhost:${PORT}/admin`);
     console.log(`-----------------------------------------`);
-});
+})
+module.exports = app;
