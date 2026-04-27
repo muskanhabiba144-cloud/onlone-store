@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OrderBazaar | Admin Panel</title>
+    <style>
+        :root { --primary: #ff4700; --dark: #0f172a; --danger: #ef4444; --success: #22c55e; }
+        body { font-family: sans-serif; background: #f1f5f9; padding: 20px; }
+        .admin-container { background: white; max-width: 750px; margin: auto; padding: 25px; border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h2 { color: var(--dark); border-bottom: 2px solid var(--primary); padding-bottom: 10px; margin-bottom: 20px; }
+        .form-group { margin-bottom: 15px; display: flex; flex-direction: column; }
+        input, select { padding: 10px; margin-top: 5px; border: 1px solid #ddd; border-radius: 5px; outline: none; }
+        
+        .btn-main { background: var(--primary); color: white; border: none; padding: 12px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; }
+        .btn-update { background: var(--success); display: none; }
+        
+        .back-link { display: block; margin-bottom: 15px; text-decoration: none; color: #666; font-size: 14px; }
+        
+        .inventory-section { margin-top: 40px; border-top: 2px solid #eee; padding-top: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #eee; }
+        
+        .action-btns { display: flex; gap: 5px; }
+        .btn-sm { padding: 5px 10px; font-size: 12px; border: none; border-radius: 3px; cursor: pointer; color: white; }
+        .btn-edit { background: #3b82f6; }
+        .btn-remove { background: var(--danger); }
+        .prod-img-small { width: 40px; height: 40px; object-fit: cover; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+    <div class="admin-container">
+        <a href="/" class="back-link">← Back to Shop</a>
+        <h2 id="form-title">Add New Product</h2>
+        
+        <input type="hidden" id="editId">
+
+        <div class="form-group">
+            <label>Product Name</label>
+            <input type="text" id="pName" placeholder="e.g. iPhone 15 Pro">
+        </div>
+
+        <div class="form-group">
+            <label>Price (PKR)</label>
+            <input type="number" id="pPrice" placeholder="e.g. 250000">
+        </div>
+
+        <div class="form-group">
+            <label>Category</label>
+            <select id="pCat">
+                <option>Phones</option>
+                <option>Laptops</option>
+                <option>Audio</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label>Product Image (Optional if editing)</label>
+            <input type="file" id="pFile" accept="image/*">
+            <input type="hidden" id="pImgBase64">
+        </div>
+
+        <button id="addBtn" onclick="saveToStore()" class="btn-main">Upload Product</button>
+        <button id="updateBtn" onclick="updateProduct()" class="btn-main btn-update">Save Changes</button>
+        <button id="cancelBtn" onclick="resetForm()" style="display:none; background:#64748b; margin-top:5px;" class="btn-main">Cancel Edit</button>
+
+        <div class="inventory-section">
+            <h2>Live Inventory</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Image</th>
+                        <th>Name</th>
+                        <th>Price</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="adminBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let allProducts = [];
+        window.onload = loadInventory;
+
+        document.getElementById('pFile').addEventListener('change', function() {
+            const reader = new FileReader();
+            reader.onload = (e) => document.getElementById('pImgBase64').value = e.target.result;
+            reader.readAsDataURL(this.files[0]);
+        });
+
+        async function loadInventory() {
+            const res = await fetch('/get-products');
+            allProducts = await res.json();
+            const tbody = document.getElementById('adminBody');
+            
+            tbody.innerHTML = allProducts.map(p => `
+                <tr>
+                    <td><img src="${p.img}" class="prod-img-small"></td>
+                    <td>${p.name}</td>
+                    <td>Rs. ${p.price}</td>
+                    <td class="action-btns">
+                        <button class="btn-sm btn-edit" onclick="startEdit('${p.id}')">Edit</button>
+                        <button class="btn-sm btn-remove" onclick="removeProduct('${p.id}')">Remove</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function saveToStore() {
+            const name = document.getElementById('pName').value;
+            const price = document.getElementById('pPrice').value;
+            const cat = document.getElementById('pCat').value;
+            const img = document.getElementById('pImgBase64').value;
+
+            if(!name || !price || !img) return alert("Fill all fields!");
+
+            const product = { id: Date.now().toString(), name, price: parseInt(price), cat, img };
+            await sendRequest('/save-product', product);
+        }
+
+        // Edit Mode Start
+        function startEdit(id) {
+            const p = allProducts.find(x => x.id == id);
+            if(!p) return;
+
+            document.getElementById('editId').value = p.id;
+            document.getElementById('pName').value = p.name;
+            document.getElementById('pPrice').value = p.price;
+            document.getElementById('pCat').value = p.cat;
+            document.getElementById('pImgBase64').value = p.img;
+
+            // UI Changes
+            document.getElementById('form-title').innerText = "Edit Product Details";
+            document.getElementById('addBtn').style.display = "none";
+            document.getElementById('updateBtn').style.display = "block";
+            document.getElementById('cancelBtn').style.display = "block";
+            window.scrollTo(0,0);
+        }
+
+        async function updateProduct() {
+            const id = document.getElementById('editId').value;
+            const name = document.getElementById('pName').value;
+            const price = parseInt(document.getElementById('pPrice').value);
+            const cat = document.getElementById('pCat').value;
+            const img = document.getElementById('pImgBase64').value;
+
+            // Purani list mein se purana delete karke naya add karne jaisa logic ya direct server update
+            // Yahan hum pehle remove karenge phir save (Simple way)
+            await fetch('/delete-product', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: id })
+            });
+
+            const updatedProd = { id: id, name, price, cat, img };
+            await sendRequest('/save-product', updatedProd);
+        }
+
+        async function sendRequest(url, data) {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            if(response.ok) {
+                alert("Operation Successful!");
+                resetForm();
+                loadInventory();
+            }
+        }
+
+        function resetForm() {
+            document.getElementById('editId').value = "";
+            document.getElementById('pName').value = "";
+            document.getElementById('pPrice').value = "";
+            document.getElementById('pImgBase64').value = "";
+            document.getElementById('pFile').value = "";
+            
+            document.getElementById('form-title').innerText = "Add New Product";
+            document.getElementById('addBtn').style.display = "block";
+            document.getElementById('updateBtn').style.display = "none";
+            document.getElementById('cancelBtn').style.display = "none";
+        }
+
+        async function removeProduct(id) {
+            if(!confirm("Remove this product?")) return;
+            const res = await fetch('/delete-product', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: id })
+            });
+            if(res.ok) loadInventory();
+        }
+    </script>
+</body>
+</html>
